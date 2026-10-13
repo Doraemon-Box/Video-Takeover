@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网页视频接管 - 移动端版
 // @namespace    https://github.com/cxf35/Video-Takeover
-// @version      3.9.8
+// @version      3.21.0
 // @description  移动端网页视频接管：视频右下角悬浮按钮（投屏/画中画/全屏），点击全屏后横屏接管播放，支持字幕、长按快进、双击步进、屏幕锁定等功能。
 // @author       Video Takeover
 // @icon         data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj48c3RvcCBvZmZzZXQ9IjAlIiBzdHlsZT0ic3RvcC1jb2xvcjojNjY3ZWVhIi8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdHlsZT0ic3RvcC1jb2xvcjojNzY0YmEyIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTIiIGZpbGw9InVybCgjZykiLz48cGF0aCBkPSJNMjAgMTZWMzZMMzIgMjZaIiBmaWxsPSIjZmZmIiBvcGFjaXR5PSIwLjkiLz48cGF0aCBkPSJNMjAgNDJINTJWNDZIMjBaIiBmaWxsPSIjZmZmIiBvcGFjaXR5PSIwLjciLz48cGF0aCBkPSJNMjAgNTBINTVWNTRIMjBaIiBmaWxsPSIjZmZmIiBvcGFjaXR5PSIwLjUiLz48L3N2Zz4=
@@ -59,6 +59,18 @@
         useCssRotation: false,
         // 控制栏是否显示
         controlsVisible: true,
+        // 进度条常驻：控制栏隐藏后进度条保留细条显示（默认开启=原先行为），关闭后完全隐藏
+        progressAlwaysOn: (() => {
+            const v = localStorage.getItem('vt_progress_always_on');
+            return v === null ? true : v === '1';
+        })(),
+        // 双击步进秒数（10/20/30/60）
+        doubleTapSeek: (() => {
+            const v = parseInt(localStorage.getItem('vt_doubletap_seek') || '10', 10);
+            return [10, 20, 30, 60].indexOf(v) >= 0 ? v : 10;
+        })(),
+        // 长按拖动进度模式: 'ratio'(比例制,默认) | 'fixed'(固定秒数,滑满半屏≈3分钟)
+        seekMode: localStorage.getItem('vt_seek_mode') === 'fixed' ? 'fixed' : 'ratio',
         // 自动隐藏定时器
         autoHideTimer: null,
         // 长按状态
@@ -382,25 +394,21 @@
                         </svg>
                     </button>
                     <div class="vt-video-url">${document.title || location.href}</div>
-                    <div style="width: 40px;"></div>
-                </div>
-                <div class="vt-takeover-center-controls">
-                    <button class="vt-center-btn vt-prev-btn" data-action="prev">
+                    <button class="vt-top-btn vt-menu-btn" data-action="menu" title="菜单">
                         <svg viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/>
+                            <circle cx="12" cy="5" r="1.8"/>
+                            <circle cx="12" cy="12" r="1.8"/>
+                            <circle cx="12" cy="19" r="1.8"/>
                         </svg>
                     </button>
+                </div>
+                <div class="vt-takeover-center-controls">
                     <button class="vt-center-btn vt-play-btn" data-action="toggle">
                         <svg class="vt-icon-play" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M8 5v14l11-7z"/>
                         </svg>
                         <svg class="vt-icon-pause" viewBox="0 0 24 24" fill="currentColor" style="display:none">
                             <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
-                        </svg>
-                    </button>
-                    <button class="vt-center-btn vt-next-btn" data-action="next">
-                        <svg viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
                         </svg>
                     </button>
                 </div>
@@ -434,13 +442,6 @@
                         </svg>
                         <span class="vt-btn-label">1.0x</span>
                     </button>
-                    <button class="vt-bottom-btn" data-action="reload" title="重新载入">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="23 4 23 10 17 10"/>
-                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
-                        </svg>
-                        <span class="vt-btn-label">重载</span>
-                    </button>
                     <button class="vt-bottom-btn vt-rotate-btn" data-action="rotate" title="横竖屏切换">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                             <rect x="7" y="2" width="10" height="20" rx="2" transform="rotate(15 12 12)"/>
@@ -470,6 +471,45 @@
                     ${CONFIG.playbackRates.map((rate) =>
                         `<div class="vt-speed-option" data-rate="${rate}">${rate}x</div>`
                     ).join('')}
+                </div>
+                <!-- 设置菜单 -->
+                <div class="vt-settings-menu" style="display:none;">
+                    <div class="vt-settings-title">设置</div>
+                    <div class="vt-settings-item" data-setting-item="progressAlwaysOn">
+                        <span class="vt-settings-item-label">进度条常驻</span>
+                        <span class="vt-settings-switch ${state.progressAlwaysOn ? 'vt-switch-on' : ''}" data-setting="progressAlwaysOn">
+                            <span class="vt-settings-switch-thumb"></span>
+                        </span>
+                    </div>
+                    <div class="vt-settings-item vt-settings-submenu" data-submenu-toggle="doubleTapSeek">
+                        <span class="vt-settings-item-label">双击步进</span>
+                        <span class="vt-settings-item-value vt-doubletap-value">${state.doubleTapSeek}S</span>
+                        <span class="vt-settings-arrow">›</span>
+                    </div>
+                    <div class="vt-settings-submenu-options" data-submenu="doubleTapSeek" style="display:none;">
+                        <div class="vt-settings-option ${state.doubleTapSeek === 10 ? 'vt-setting-active' : ''}" data-seek-value="10">10S</div>
+                        <div class="vt-settings-option ${state.doubleTapSeek === 20 ? 'vt-setting-active' : ''}" data-seek-value="20">20S</div>
+                        <div class="vt-settings-option ${state.doubleTapSeek === 30 ? 'vt-setting-active' : ''}" data-seek-value="30">30S</div>
+                        <div class="vt-settings-option ${state.doubleTapSeek === 60 ? 'vt-setting-active' : ''}" data-seek-value="60">60S</div>
+                    </div>
+                    <div class="vt-settings-item vt-settings-submenu" data-submenu-toggle="seekMode">
+                        <span class="vt-settings-item-label">长按拖动</span>
+                        <span class="vt-settings-item-value vt-seekmode-value">${state.seekMode === 'fixed' ? '固定3分钟' : '比例'}</span>
+                        <span class="vt-settings-arrow">›</span>
+                    </div>
+                    <div class="vt-settings-submenu-options" data-submenu="seekMode" style="display:none;">
+                        <div class="vt-settings-option ${state.seekMode === 'ratio' ? 'vt-setting-active' : ''}" data-seek-mode="ratio">比例（随视频长度）</div>
+                        <div class="vt-settings-option ${state.seekMode === 'fixed' ? 'vt-setting-active' : ''}" data-seek-mode="fixed">固定（滑满半屏≈3分钟）</div>
+                    </div>
+                    <div class="vt-settings-item vt-settings-submenu" data-submenu-toggle="rotationMode">
+                        <span class="vt-settings-item-label">旋转模式</span>
+                        <span class="vt-settings-item-value vt-rotationmode-value">${state.rotationMode === 'css' ? 'CSS模式' : '原生模式'}</span>
+                        <span class="vt-settings-arrow">›</span>
+                    </div>
+                    <div class="vt-settings-submenu-options" data-submenu="rotationMode" style="display:none;">
+                        <div class="vt-settings-option ${state.rotationMode === 'css' ? '' : 'vt-setting-active'}" data-rotation-mode="native">原生模式</div>
+                        <div class="vt-settings-option ${state.rotationMode === 'css' ? 'vt-setting-active' : ''}" data-rotation-mode="css">CSS模式</div>
+                    </div>
                 </div>
             `;
 
@@ -539,6 +579,12 @@
             const container = state.takeoverContainer;
 
             if (!video || !container) return;
+
+            // 关闭设置菜单并清理监听器
+            if (state._closeSettingsMenu) {
+                state._closeSettingsMenu();
+                state._closeSettingsMenu = null;
+            }
 
             // 清理视频事件监听
             this.removeVideoListeners(video);
@@ -626,16 +672,6 @@
                 this.togglePlay(video);
             });
 
-            // 上一个/下一个
-            container.querySelector('.vt-prev-btn').addEventListener('click', () => {
-                if (state.isLocked) return;
-                this.seek(video, -10);
-            });
-            container.querySelector('.vt-next-btn').addEventListener('click', () => {
-                if (state.isLocked) return;
-                this.seek(video, 10);
-            });
-
             // 底部按钮
             container.querySelectorAll('.vt-bottom-btn').forEach((btn) => {
                 btn.addEventListener('click', (e) => {
@@ -645,36 +681,163 @@
                 });
             });
 
-            // 重载按钮：短按重新应用当前模式，长按切换原生/CSS模式
-            const reloadBtn = container.querySelector('[data-action="reload"]');
-            if (reloadBtn) {
-                let lpTimer = null;
-                let longPressed = false;
-                const startLp = (e) => {
-                    if (state.isLocked) return;
-                    longPressed = false;
-                    lpTimer = setTimeout(() => {
-                        longPressed = true;
-                        this.switchRotationMode();
-                    }, 800);
-                };
-                const cancelLp = () => {
-                    if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
-                };
-                reloadBtn.addEventListener('touchstart', startLp, { passive: true });
-                reloadBtn.addEventListener('touchend', (e) => {
-                    cancelLp();
-                    if (longPressed) {
-                        reloadBtn.dataset.longPressed = '1';
-                        e.preventDefault();
-                        e.stopPropagation();
+            // 右上角设置菜单
+            const menuBtn = container.querySelector('.vt-menu-btn');
+            const settingsMenu = container.querySelector('.vt-settings-menu');
+            if (menuBtn && settingsMenu) {
+                const setMenuOpen = (open) => {
+                    if (open) {
+                        settingsMenu.style.display = 'block';
+                        // 同步开关状态
+                        const sw = settingsMenu.querySelector('[data-setting="progressAlwaysOn"]');
+                        if (sw) sw.classList.toggle('vt-switch-on', state.progressAlwaysOn);
+                        this.showControls();
+                        this.cancelAutoHide();
+                    } else {
+                        settingsMenu.style.display = 'none';
+                        this.resetAutoHide();
                     }
+                };
+                menuBtn.addEventListener('click', (e) => {
+                    if (state.isLocked) return;
+                    e.stopPropagation();
+                    const isOpen = settingsMenu.style.display !== 'none';
+                    setMenuOpen(!isOpen);
                 });
-                reloadBtn.addEventListener('touchmove', cancelLp);
-                reloadBtn.addEventListener('touchcancel', cancelLp);
-                reloadBtn.addEventListener('mousedown', startLp);
-                reloadBtn.addEventListener('mouseup', cancelLp);
-                reloadBtn.addEventListener('mouseleave', cancelLp);
+                // 开关点击（切换进度条常驻）
+                // 立即应用进度条显示状态（控制栏隐藏时生效）
+                const applyProgressState = () => {
+                    const progress = container.querySelector('.vt-takeover-progress');
+                    if (!progress) return;
+                    if (state.progressAlwaysOn) {
+                        progress.classList.add('vt-progress-minimal');
+                        progress.style.opacity = '1';
+                        progress.style.pointerEvents = 'auto';
+                    } else {
+                        progress.classList.remove('vt-progress-minimal');
+                        progress.style.opacity = '0';
+                        progress.style.pointerEvents = 'none';
+                    }
+                };
+                const toggleSetting = (key) => {
+                    if (key === 'progressAlwaysOn') {
+                        state.progressAlwaysOn = !state.progressAlwaysOn;
+                        const sw = settingsMenu.querySelector('[data-setting="progressAlwaysOn"]');
+                        if (sw) sw.classList.toggle('vt-switch-on', state.progressAlwaysOn);
+                        localStorage.setItem('vt_progress_always_on', state.progressAlwaysOn ? '1' : '0');
+                        this.showToast(state.progressAlwaysOn ? '进度条常驻已开启（隐藏控制栏后保留进度条）' : '进度条常驻已关闭（隐藏控制栏后不显示进度条）');
+                        // 控制栏已隐藏时立即应用
+                        if (!state.controlsVisible) {
+                            applyProgressState();
+                        }
+                    }
+                };
+                settingsMenu.querySelectorAll('.vt-settings-item').forEach((item) => {
+                    item.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const key = item.dataset.settingItem;
+                        toggleSetting(key);
+                    });
+                });
+                settingsMenu.querySelectorAll('.vt-settings-switch').forEach((sw) => {
+                    sw.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const key = sw.dataset.setting;
+                        toggleSetting(key);
+                    });
+                });
+                // 双击步进子菜单（展开/选择）
+                const submenuToggle = settingsMenu.querySelector('[data-submenu-toggle="doubleTapSeek"]');
+                const submenuOptions = settingsMenu.querySelector('[data-submenu="doubleTapSeek"]');
+                if (submenuToggle && submenuOptions) {
+                    submenuToggle.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const isOpen = submenuOptions.style.display !== 'none';
+                        submenuOptions.style.display = isOpen ? 'none' : 'block';
+                    });
+                    submenuOptions.querySelectorAll('.vt-settings-option').forEach((opt) => {
+                        opt.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            const val = parseInt(opt.dataset.seekValue, 10);
+                            if (isNaN(val)) return;
+                            state.doubleTapSeek = val;
+                            localStorage.setItem('vt_doubletap_seek', String(val));
+                            submenuOptions.querySelectorAll('.vt-settings-option').forEach((o) => {
+                                o.classList.toggle('vt-setting-active', o === opt);
+                            });
+                            const valEl = settingsMenu.querySelector('.vt-doubletap-value');
+                            if (valEl) valEl.textContent = val + 'S';
+                            this.showToast('双击步进已设为 ' + val + 'S');
+                            submenuOptions.style.display = 'none';
+                        });
+                    });
+                }
+                // 长按拖动模式子菜单（展开/选择）
+                const seekModeToggle = settingsMenu.querySelector('[data-submenu-toggle="seekMode"]');
+                const seekModeOptions = settingsMenu.querySelector('[data-submenu="seekMode"]');
+                if (seekModeToggle && seekModeOptions) {
+                    seekModeToggle.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const isOpen = seekModeOptions.style.display !== 'none';
+                        seekModeOptions.style.display = isOpen ? 'none' : 'block';
+                    });
+                    seekModeOptions.querySelectorAll('.vt-settings-option').forEach((opt) => {
+                        opt.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            const mode = opt.dataset.seekMode;
+                            if (mode !== 'ratio' && mode !== 'fixed') return;
+                            state.seekMode = mode;
+                            localStorage.setItem('vt_seek_mode', mode);
+                            seekModeOptions.querySelectorAll('.vt-settings-option').forEach((o) => {
+                                o.classList.toggle('vt-setting-active', o === opt);
+                            });
+                            const valEl = settingsMenu.querySelector('.vt-seekmode-value');
+                            if (valEl) valEl.textContent = mode === 'fixed' ? '固定3分钟' : '比例';
+                            this.showToast(mode === 'fixed' ? '长按拖动已切换为固定（滑满半屏≈3分钟）' : '长按拖动已切换为比例（随视频长度）');
+                            seekModeOptions.style.display = 'none';
+                        });
+                    });
+                }
+                // 旋转模式子菜单（展开/选择：原生 <-> CSS）
+                const rotationToggle = settingsMenu.querySelector('[data-submenu-toggle="rotationMode"]');
+                const rotationOptions = settingsMenu.querySelector('[data-submenu="rotationMode"]');
+                if (rotationToggle && rotationOptions) {
+                    rotationToggle.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const isOpen = rotationOptions.style.display !== 'none';
+                        rotationOptions.style.display = isOpen ? 'none' : 'block';
+                    });
+                    rotationOptions.querySelectorAll('.vt-settings-option').forEach((opt) => {
+                        opt.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            const mode = opt.dataset.rotationMode;
+                            if (mode !== 'native' && mode !== 'css') return;
+                            // 与当前模式不同才切换（复用原长按切换逻辑，保留模式记忆）
+                            if ((mode === 'css' && state.rotationMode !== 'css') || (mode === 'native' && state.rotationMode !== 'native')) {
+                                this.switchRotationMode();
+                            }
+                            rotationOptions.querySelectorAll('.vt-settings-option').forEach((o) => {
+                                o.classList.toggle('vt-setting-active', o === opt);
+                            });
+                            const valEl = settingsMenu.querySelector('.vt-rotationmode-value');
+                            if (valEl) valEl.textContent = state.rotationMode === 'css' ? 'CSS模式' : '原生模式';
+                            rotationOptions.style.display = 'none';
+                        });
+                    });
+                }
+                // 点击菜单外部关闭菜单
+                const docClickHandler = (e) => {
+                    if (settingsMenu.style.display === 'none') return;
+                    if (!settingsMenu.contains(e.target) && !menuBtn.contains(e.target)) {
+                        setMenuOpen(false);
+                    }
+                };
+                document.addEventListener('click', docClickHandler);
+                // 接管结束/锁定时确保菜单关闭并清理监听器
+                state._closeSettingsMenu = () => {
+                    setMenuOpen(false);
+                    document.removeEventListener('click', docClickHandler);
+                };
             }
 
             // 进度条
@@ -918,6 +1081,7 @@
                 return !!(target.closest('button') ||
                     target.closest('.vt-progress-bar') ||
                     target.closest('.vt-speed-menu') ||
+                    target.closest('.vt-settings-menu') ||
                     target.closest('.vt-bottom-btn') ||
                     target.closest('.vt-top-btn') ||
                     target.closest('.vt-center-btn') ||
@@ -973,6 +1137,17 @@
                 brightness: { icon: '☀️', label: '亮度' },
             };
 
+            // 音量感知曲线：位置(0~1)线性映射到 -40dB~0dB，再转振幅，听感接近系统音量（人耳感知均匀）
+            const volumeFromPosition = (pos) => {
+                const p = clamp(pos, 0, 1);
+                return Math.pow(10, -40 * (1 - p) / 20); // p=0 → 0.01, p=1 → 1
+            };
+            // 振幅 → 位置（反函数，用于手势开始时对齐当前音量）
+            const positionFromVolume = (vol) => {
+                const v = clamp(vol, 1e-4, 1);
+                return 1 + (20 * Math.log10(v)) / 40; // v=1 → 1, v=0.01 → 0
+            };
+
             const showVerticalIndicator = (mode, value) => {
                 let el = container.querySelector('.vt-vertical-indicator');
                 if (!el) {
@@ -980,7 +1155,9 @@
                     el.className = 'vt-vertical-indicator';
                     container.appendChild(el);
                 }
-                const percent = Math.round(clamp(value, 0, 1) * 100);
+                // 音量显示实际感知音量，亮度直接显示位置
+                const shown = mode === 'volume' ? volumeFromPosition(value) : value;
+                const percent = Math.round(clamp(shown, 0, 1) * 100);
                 el.innerHTML = `
                     <div class="vt-vi-icon">${VERTICAL_META[mode].icon}</div>
                     <div class="vt-vi-value">${percent}%</div>
@@ -1142,7 +1319,7 @@
                             gesturePhase = 'vertical';
                             verticalMode = (startX < getContainerWidth() / 2) ? 'brightness' : 'volume';
                             verticalStartValue = verticalMode === 'volume'
-                                ? (video.muted ? 0 : video.volume)
+                                ? (video.muted ? 0 : positionFromVolume(video.volume))
                                 : brightnessLevel;
                             showVerticalIndicator(verticalMode, verticalStartValue);
                         }
@@ -1152,8 +1329,14 @@
                 if (gesturePhase === 'swiping') {
                     // 滑动调整进度
                     const width = getContainerWidth();
-                    // 全屏宽度对应总时长的一半（更灵敏）
-                    const secondsPerPixel = (video.duration || 0) / (width * 2);
+                    let secondsPerPixel;
+                    if (state.seekMode === 'fixed') {
+                        // 固定秒数：滑满半屏 = 3分钟（180秒）
+                        secondsPerPixel = 180 / (width / 2);
+                    } else {
+                        // 比例制：全屏宽度对应总时长的一半（更灵敏）
+                        secondsPerPixel = (video.duration || 0) / (width * 2);
+                    }
                     const deltaSeconds = dx * secondsPerPixel;
                     seekTotalDelta = deltaSeconds;
 
@@ -1171,7 +1354,8 @@
                     const value = clamp(verticalStartValue - dy / fullRange, 0, 1);
                     if (verticalMode === 'volume') {
                         video.muted = false;
-                        video.volume = value;
+                        // 位置经感知曲线映射为振幅，听感均匀
+                        video.volume = volumeFromPosition(value);
                     } else {
                         // 亮度范围 0.15 ~ 1，叠加到原始 filter 上而不是覆盖
                         brightnessLevel = value;
@@ -1264,14 +1448,14 @@
                         const width = getContainerWidth();
                         const relX = p.x - container.getBoundingClientRect().left;
 
-                        if (relX < width / 3) {
+                        if (relX < width / 4) {
                             // 左侧双击：后退
-                            this.seek(video, -CONFIG.doubleTapSeek);
-                            this.showSeekIndicator(-CONFIG.doubleTapSeek);
-                        } else if (relX > width * 2 / 3) {
+                            this.seek(video, -state.doubleTapSeek);
+                            this.showSeekIndicator(-state.doubleTapSeek);
+                        } else if (relX > width * 3 / 4) {
                             // 右侧双击：快进
-                            this.seek(video, CONFIG.doubleTapSeek);
-                            this.showSeekIndicator(CONFIG.doubleTapSeek);
+                            this.seek(video, state.doubleTapSeek);
+                            this.showSeekIndicator(state.doubleTapSeek);
                         } else {
                             // 中间双击：播放/暂停
                             this.togglePlay(video);
@@ -1423,7 +1607,14 @@
 
                 if (mouseGesturePhase === 'swiping') {
                     const width = getContainerWidth();
-                    const secondsPerPixel = (video.duration || 0) / (width * 2);
+                    let secondsPerPixel;
+                    if (state.seekMode === 'fixed') {
+                        // 固定秒数：滑满半屏 = 3分钟（180秒）
+                        secondsPerPixel = 180 / (width / 2);
+                    } else {
+                        // 比例制：全屏宽度对应总时长的一半（更灵敏）
+                        secondsPerPixel = (video.duration || 0) / (width * 2);
+                    }
                     const deltaSeconds = dx * secondsPerPixel;
                     const newTime = clamp(mouseSeekStartPos + deltaSeconds, 0, video.duration || 0);
                     video.currentTime = newTime;
@@ -1484,12 +1675,12 @@
                         const width = getContainerWidth();
                         const relX = mp.x - container.getBoundingClientRect().left;
 
-                        if (relX < width / 3) {
-                            this.seek(video, -CONFIG.doubleTapSeek);
-                            this.showSeekIndicator(-CONFIG.doubleTapSeek);
-                        } else if (relX > width * 2 / 3) {
-                            this.seek(video, CONFIG.doubleTapSeek);
-                            this.showSeekIndicator(CONFIG.doubleTapSeek);
+                        if (relX < width / 4) {
+                            this.seek(video, -state.doubleTapSeek);
+                            this.showSeekIndicator(-state.doubleTapSeek);
+                        } else if (relX > width * 3 / 4) {
+                            this.seek(video, state.doubleTapSeek);
+                            this.showSeekIndicator(state.doubleTapSeek);
                         } else {
                             this.togglePlay(video);
                         }
@@ -1617,14 +1808,6 @@
                 case 'speed':
                     this.toggleSpeedMenu();
                     break;
-                case 'reload':
-                    // 长按触发了模式切换的话，短按不执行
-                    if (btn.dataset.longPressed === '1') {
-                        delete btn.dataset.longPressed;
-                        break;
-                    }
-                    this.reapplyMode(video);
-                    break;
                 case 'lock':
                     this.toggleLock();
                     break;
@@ -1679,49 +1862,21 @@
         },
 
         toggleSpeedMenu() {
-            const menu = state.takeoverContainer.querySelector('.vt-speed-menu');
-            menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
-        },
-
-        // 重新应用当前模式（短按重载按钮触发）
-        reapplyMode(video) {
             const container = state.takeoverContainer;
-            if (!container) return;
-
-            const label = container.querySelector('.vt-rotate-btn .vt-btn-label');
-
-            if (state.rotationMode === 'native') {
-                // 原生模式：重新进入原生全屏 + 横屏锁定
-                state.useCssRotation = false;
-                container.classList.remove('vt-css-landscape');
-                container.classList.remove('vt-portrait-css');
-                state.orientation = 'landscape';
-                if (container.requestFullscreen) {
-                    container.requestFullscreen().then(() => {
-                        if (screen.orientation && screen.orientation.lock) {
-                            screen.orientation.lock('landscape').catch(() => {});
-                        }
-                    }).catch(() => {});
+            const menu = container.querySelector('.vt-speed-menu');
+            const isOpen = menu.style.display !== 'none';
+            menu.style.display = isOpen ? 'none' : 'flex';
+            if (!isOpen && !state.useCssRotation) {
+                // 水平中心对齐到倍速按钮上方（避免因按钮数量变化导致错位）
+                const speedBtn = container.querySelector('[data-action="speed"]');
+                if (speedBtn) {
+                    const containerRect = container.getBoundingClientRect();
+                    const btnRect = speedBtn.getBoundingClientRect();
+                    const btnCenter = btnRect.left + btnRect.width / 2 - containerRect.left;
+                    menu.style.left = btnCenter + 'px';
+                    menu.style.transform = 'translateX(-50%)';
                 }
-                if (label) label.textContent = '竖屏';
-            } else {
-                // CSS 模式：重新应用 CSS 横屏样式
-                state.orientation = 'landscape';
-                state.useCssRotation = true;
-                container.classList.remove('vt-portrait-css');
-                container.classList.add('vt-css-landscape');
-                if (label) label.textContent = '竖屏';
             }
-
-            // 强制 video 铺满容器
-            if (video) {
-                video.style.width = '100%';
-                video.style.height = '100%';
-                video.style.maxWidth = 'none';
-                video.style.maxHeight = 'none';
-            }
-
-            this.showToast('已重新载入');
         },
 
         toggleLock() {
@@ -1901,6 +2056,10 @@
             // 隐藏倍速菜单
             container.querySelector('.vt-speed-menu').style.display = 'none';
 
+            // 隐藏设置菜单
+            const settingsMenu = container.querySelector('.vt-settings-menu');
+            if (settingsMenu) settingsMenu.style.display = 'none';
+
             // 隐藏字幕面板
             const subPanel = container.querySelector('.vt-sub-panel');
             if (subPanel) {
@@ -1970,11 +2129,22 @@
             container.querySelector('.vt-takeover-center-controls').style.pointerEvents = 'none';
             container.querySelector('.vt-takeover-bottom-bar').style.opacity = '0';
             container.querySelector('.vt-takeover-bottom-bar').style.pointerEvents = 'none';
-            // 进度条保留，但变成细条贴底模式
-            container.querySelector('.vt-takeover-progress').classList.add('vt-progress-minimal');
-            container.querySelector('.vt-takeover-progress').style.pointerEvents = 'auto';
+            // 进度条：常驻开启时保留细条贴底显示，关闭时完全隐藏
+            const progress = container.querySelector('.vt-takeover-progress');
+            if (state.progressAlwaysOn) {
+                progress.classList.add('vt-progress-minimal');
+                progress.style.opacity = '1';
+                progress.style.pointerEvents = 'auto';
+            } else {
+                progress.classList.remove('vt-progress-minimal');
+                progress.style.opacity = '0';
+                progress.style.pointerEvents = 'none';
+            }
             // 隐藏倍速菜单
             container.querySelector('.vt-speed-menu').style.display = 'none';
+            // 隐藏设置菜单
+            const settingsMenu = container.querySelector('.vt-settings-menu');
+            if (settingsMenu) settingsMenu.style.display = 'none';
             // 隐藏字幕面板
             SubtitleManager.closePanel();
         },
@@ -2953,23 +3123,28 @@
                             <div class="vt-sub-search-hint">点击搜索查找在线字幕</div>
                         </div>
                     </div>
-                    <!-- 字幕样式 -->
+                    <!-- 字幕样式（默认折叠，点击箭头展开） -->
                     <div class="vt-sub-section">
-                        <div class="vt-sub-section-title">字幕样式</div>
-                        <div class="vt-sub-slider-row">
-                            <span>字号</span>
-                            <input type="range" class="vt-sub-slider" data-config="fontSize" min="12" max="48" value="${this.state.config.fontSize}">
-                            <span class="vt-sub-slider-value">${this.state.config.fontSize}px</span>
+                        <div class="vt-sub-section-title vt-sub-collapse-header" data-collapse="subStyle">
+                            <span>字幕样式</span>
+                            <span class="vt-sub-collapse-arrow">▸</span>
                         </div>
-                        <div class="vt-sub-slider-row">
-                            <span>位置</span>
-                            <input type="range" class="vt-sub-slider" data-config="posPercent" min="2" max="40" value="${this.state.config.posPercent}">
-                            <span class="vt-sub-slider-value">${this.state.config.posPercent}%</span>
-                        </div>
-                        <div class="vt-sub-slider-row">
-                            <span>描边</span>
-                            <input type="range" class="vt-sub-slider" data-config="outline" min="0" max="6" value="${this.state.config.outline}">
-                            <span class="vt-sub-slider-value">${this.state.config.outline}px</span>
+                        <div class="vt-sub-style-body" style="display:none;">
+                            <div class="vt-sub-slider-row">
+                                <span>字号</span>
+                                <input type="range" class="vt-sub-slider" data-config="fontSize" min="12" max="48" value="${this.state.config.fontSize}">
+                                <span class="vt-sub-slider-value">${this.state.config.fontSize}px</span>
+                            </div>
+                            <div class="vt-sub-slider-row">
+                                <span>位置</span>
+                                <input type="range" class="vt-sub-slider" data-config="posPercent" min="2" max="40" value="${this.state.config.posPercent}">
+                                <span class="vt-sub-slider-value">${this.state.config.posPercent}%</span>
+                            </div>
+                            <div class="vt-sub-slider-row">
+                                <span>描边</span>
+                                <input type="range" class="vt-sub-slider" data-config="outline" min="0" max="6" value="${this.state.config.outline}">
+                                <span class="vt-sub-slider-value">${this.state.config.outline}px</span>
+                            </div>
                         </div>
                     </div>
                     <!-- 字幕偏移 -->
@@ -3057,6 +3232,19 @@
                     if (valEl) valEl.textContent = this.state.offset.toFixed(1) + 's';
                 });
             });
+
+            // 字幕样式折叠展开（点击箭头/标题切换）
+            const styleHeader = panel.querySelector('[data-collapse="subStyle"]');
+            if (styleHeader) {
+                styleHeader.addEventListener('click', () => {
+                    const body = panel.querySelector('.vt-sub-style-body');
+                    const arrow = styleHeader.querySelector('.vt-sub-collapse-arrow');
+                    if (!body || !arrow) return;
+                    const isOpen = body.style.display !== 'none';
+                    body.style.display = isOpen ? 'none' : 'block';
+                    arrow.textContent = isOpen ? '▸' : '▾';
+                });
+            }
 
             // 样式滑块
             panel.querySelectorAll('.vt-sub-slider').forEach(slider => {
@@ -3319,6 +3507,107 @@
                     text-overflow: ellipsis;
                     white-space: nowrap;
                     padding: 0 8px;
+                }
+
+                /* 设置菜单 */
+                .vt-settings-menu {
+                    position: absolute;
+                    top: 52px;
+                    right: 8px;
+                    background: transparent;
+                    backdrop-filter: blur(10px);
+                    border-radius: 12px;
+                    padding: 8px;
+                    z-index: 30;
+                    min-width: 200px;
+                    box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+                }
+                .vt-settings-title {
+                    color: rgba(255,255,255,0.55);
+                    font-size: 12px;
+                    padding: 4px 8px 8px;
+                    border-bottom: 1px solid rgba(255,255,255,0.1);
+                    margin-bottom: 6px;
+                }
+                .vt-settings-item {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 12px;
+                    padding: 10px 8px;
+                    border-radius: 8px;
+                    cursor: pointer;
+                    -webkit-tap-highlight-color: transparent;
+                }
+                .vt-settings-item:active {
+                    background: rgba(255,255,255,0.1);
+                }
+                .vt-settings-item-label {
+                    color: #fff;
+                    font-size: 14px;
+                }
+                .vt-settings-item-value {
+                    color: rgba(255,255,255,0.7);
+                    font-size: 13px;
+                    font-variant-numeric: tabular-nums;
+                }
+                .vt-settings-arrow {
+                    color: rgba(255,255,255,0.5);
+                    font-size: 14px;
+                    margin-left: auto;
+                    padding-left: 8px;
+                }
+                .vt-settings-submenu-options {
+                    margin: 2px 8px 8px;
+                    background: rgba(255,255,255,0.06);
+                    border-radius: 8px;
+                    overflow: hidden;
+                }
+                .vt-settings-option {
+                    padding: 10px 12px;
+                    color: rgba(255,255,255,0.85);
+                    font-size: 14px;
+                    text-align: center;
+                    cursor: pointer;
+                    font-variant-numeric: tabular-nums;
+                    -webkit-tap-highlight-color: transparent;
+                    border-bottom: 1px solid rgba(255,255,255,0.06);
+                }
+                .vt-settings-option:last-child {
+                    border-bottom: none;
+                }
+                .vt-settings-option:active {
+                    background: rgba(255,255,255,0.12);
+                }
+                .vt-settings-option.vt-setting-active {
+                    color: #4c9aff;
+                    font-weight: 600;
+                }
+                .vt-settings-switch {
+                    width: 44px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: rgba(255,255,255,0.25);
+                    position: relative;
+                    transition: background 0.2s;
+                    flex-shrink: 0;
+                    pointer-events: auto;
+                }
+                .vt-settings-switch.vt-switch-on {
+                    background: #4c9aff;
+                }
+                .vt-settings-switch-thumb {
+                    position: absolute;
+                    top: 2px;
+                    left: 2px;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 50%;
+                    background: #fff;
+                    transition: left 0.2s;
+                }
+                .vt-settings-switch.vt-switch-on .vt-settings-switch-thumb {
+                    left: 22px;
                 }
 
                 /* 中央控制 */
@@ -3605,8 +3894,8 @@
                     top: 12px;
                     left: 50%;
                     transform: translateX(-50%);
-                    background: rgba(0, 0, 0, 0.6);
                     color: #fff;
+                    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
                     padding: 6px 14px;
                     border-radius: 16px;
                     z-index: 50;
@@ -3614,7 +3903,6 @@
                     align-items: center;
                     justify-content: center;
                     pointer-events: none;
-                    backdrop-filter: blur(4px);
                 }
 
                 .vt-lp-rate {
@@ -3704,11 +3992,11 @@
                 /* 跳转提示 */
                 .vt-seek-indicator {
                     position: absolute;
-                    top: 50%;
+                    top: 12px;
                     left: 50%;
-                    transform: translate(-50%, -50%);
-                    background: rgba(0, 0, 0, 0.6);
+                    transform: translateX(-50%);
                     color: #fff;
+                    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
                     padding: 8px 16px;
                     border-radius: 4px;
                     font-size: 18px;
@@ -3725,19 +4013,19 @@
                 @keyframes vtSeekFade {
                     0% {
                         opacity: 0;
-                        transform: translate(-50%, -50%) scale(0.8);
+                        transform: translateX(-50%) scale(0.8);
                     }
                     20% {
                         opacity: 1;
-                        transform: translate(-50%, -50%) scale(1);
+                        transform: translateX(-50%) scale(1);
                     }
                     80% {
                         opacity: 1;
-                        transform: translate(-50%, -50%) scale(1);
+                        transform: translateX(-50%) scale(1);
                     }
                     100% {
                         opacity: 0;
-                        transform: translate(-50%, -50%) scale(0.9);
+                        transform: translateX(-50%) scale(0.9);
                     }
                 }
 
@@ -3863,7 +4151,7 @@
                     bottom: 0;
                     left: 0;
                     right: 0;
-                    background: rgba(20, 20, 20, 0.95);
+                    background: transparent;
                     backdrop-filter: blur(10px);
                     border-radius: 16px 16px 0 0;
                     z-index: 100;
@@ -3923,6 +4211,23 @@
                     color: rgba(255, 255, 255, 0.6);
                     margin-bottom: 10px;
                     font-weight: 500;
+                }
+                /* 字幕样式折叠头 */
+                .vt-sub-collapse-header {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    cursor: pointer;
+                    padding: 4px 0;
+                    -webkit-tap-highlight-color: transparent;
+                }
+                .vt-sub-collapse-header:active {
+                    opacity: 0.7;
+                }
+                .vt-sub-collapse-arrow {
+                    color: rgba(255, 255, 255, 0.5);
+                    font-size: 12px;
+                    transition: transform 0.2s;
                 }
 
                 .vt-sub-info {
